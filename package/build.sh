@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=cally VERSION=0.1 REVISION=23
+NAME=cally VERSION=0.1 REVISION=26
 SUMMARY="Cally, a small calendar in Deskbar's tray"
 DESCRIPTION="Today's day of the month in Deskbar's tray; a click shows the \
 month and the events that come. Events are files in ~/calendar, and alert \

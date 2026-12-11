@@ -16,6 +16,7 @@ They run on any system.
 
 ```
 events/   what an event is, when it alerts
+agenda/   days and their events, drawn
 bin/      the program
 test/     tests
 package/  its package's build, icons, file types and Deskbar item, in C++;
