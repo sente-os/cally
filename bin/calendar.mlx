@@ -1,0 +1,546 @@
+(* Calendar, as Itsycal is: the day in Deskbar's tray, drawn by the add-on its
+   package installs, and a month under it when clicked. It runs from login,
+   its popover hidden between clicks, so a click only shows a window already
+   made. *)
+
+open Guitype
+module R = Reactive
+module Alert = Events.Alert
+module Event = Events.Event
+module Local = Events.Local
+
+let signature = "application/x-vnd.sente-calendar"
+let calendars = "/boot/home/calendar"
+
+(* The one calendar there is so far, and its colour. *)
+let personal = Filename.concat calendars "Personal"
+let blue = Color.rgb ~red:51 ~green:102 ~blue:187
+let today () = Local.date (Ptime_clock.now ())
+let noon date = Local.at date ~hour:12 ~minute:0
+
+(* The days listed from the one selected, and the most events, so the
+   popover stays on the screen. *)
+let days_listed = 7
+let events_listed = 8
+
+(* What is under the month: the events that come, or one being written. *)
+type mode = Listing | Writing of Event.t option | Settling
+
+(* A setting with a few answers: the name of each in the settings file,
+   what it is called, and what it means. The first is the usual one. *)
+module Answers = struct
+  type 'a t = (string * string * 'a) list
+
+  let clock : Locale.clock t =
+    [
+      ("system", "As the system's", System);
+      ("12", "12 hours, AM and PM", Twelve_hours);
+      ("24", "24 hours", Twenty_four_hours);
+    ]
+
+  let week : Ptime.weekday option t =
+    [
+      ("system", "As the system's", None);
+      ("monday", "Monday", Some `Mon);
+      ("sunday", "Sunday", Some `Sun);
+      ("saturday", "Saturday", Some `Sat);
+    ]
+
+  (* In minutes. *)
+  let length : int t =
+    [
+      ("60", "1 hour", 60);
+      ("15", "15 minutes", 15);
+      ("30", "30 minutes", 30);
+      ("45", "45 minutes", 45);
+      ("90", "1 hour 30 minutes", 90);
+      ("120", "2 hours", 120);
+    ]
+
+  let alert : Alert.t t =
+    [
+      ("15", "15 minutes before", Before 15);
+      ("none", "None", Never);
+      ("0", "At the start", Before 0);
+      ("5", "5 minutes before", Before 5);
+      ("30", "30 minutes before", Before 30);
+      ("60", "1 hour before", Before 60);
+    ]
+end
+
+type 'a setting = {
+  answers : 'a Answers.t;
+  kept : string R.accessor;
+  keep : string -> unit;
+}
+
+type settings = {
+  clock : Locale.clock setting;
+  week : Ptime.weekday option setting;
+  length : int setting;
+  alert : Alert.t setting;
+}
+
+let settings () =
+  let setting name (answers : _ Answers.t) =
+    let usual = match answers with (key, _, _) :: _ -> key | [] -> "" in
+    let kept, keep = Setting.text name ~default:usual in
+    let keep key =
+      match keep key with
+      | Ok () -> ()
+      | Error e ->
+          Dialog.alert ~kind:Stop
+            ~text:(Setting.error_to_string e)
+            ~buttons:[ ("OK", ()) ]
+            ()
+    in
+    { answers; kept; keep }
+  in
+  {
+    clock = setting "clock" Answers.clock;
+    week = setting "week starts on" Answers.week;
+    length = setting "event length" Answers.length;
+    alert = setting "alert" Answers.alert;
+  }
+
+(* One the file does not know is the usual one, the first. *)
+let chosen setting =
+  let kept = R.get setting.kept in
+  match
+    List.find_opt (fun (key, _, _) -> String.equal key kept) setting.answers
+  with
+  | Some answer -> Some answer
+  | None -> List.nth_opt setting.answers 0
+
+let answer ~usual setting =
+  match chosen setting with Some (_, _, meaning) -> meaning | None -> usual
+
+let clock settings = answer ~usual:Locale.System settings.clock
+let time settings t = Locale.time ~clock:(clock settings) t
+
+let first_weekday settings =
+  match answer ~usual:None settings.week with
+  | Some day -> day
+  | None -> Locale.first_weekday ()
+
+let times settings (e : Event.t) =
+  if e.all_day then ""
+  else time settings e.starts ^ " – " ^ time settings e.ends
+
+let day_line ~today date =
+  let name date =
+    if Month.same date today then "Today"
+    else if Month.same date (Local.next today) then "Tomorrow"
+    else
+      Locale.weekday
+        (Ptime.weekday
+           ?tz_offset_s:(Ptime_clock.current_tz_offset_s ())
+           (noon date))
+  in
+  Agenda.Day { name = name date; date = Locale.date (noon date) }
+
+let lines ~settings ~today ~selected ~events ~edit ~add ~settle =
+  let event (e : Event.t) =
+    Agenda.Event
+      {
+        color = blue;
+        all_day = e.all_day;
+        title = e.title;
+        detail = times settings e;
+        on_open = (fun () -> edit e);
+      }
+  in
+  let rec listed room = function
+    | [] -> []
+    | (_ : Ptime.date * Event.t list) :: _ when room <= 0 ->
+        [ Agenda.Note "More on later days" ]
+    | (date, events) :: rest ->
+        let shown = List.filteri (fun i _ -> i < room) events in
+        let hidden = List.length events - List.length shown in
+        (day_line ~today date :: List.map event shown)
+        @
+        if hidden > 0 then [ Agenda.Note (Printf.sprintf "%d more" hidden) ]
+        else listed (room - List.length shown) rest
+  in
+  (match Event.agenda ~from:selected ~days:days_listed events with
+    | [] ->
+        [
+          Agenda.Note (Printf.sprintf "No events in these %d days" days_listed);
+        ]
+    | agenda -> listed events_listed agenda)
+  @ [
+      Agenda.Action
+        { text = "New event"; on_act = add; aside = Some ("Settings…", settle) };
+    ]
+
+let time_of instant : Time_field.time =
+  let hour, minute = Local.time instant in
+  { hour; minute }
+
+let minutes ({ hour; minute } : Time_field.time) = (hour * 60) + minute
+
+(* An event's title and times, on the day selected in the month, which
+   moves it. *)
+let form ~settings ~(event : Event.t option) ~today ~selected ~finish =
+  let first_title, first_all_day, starts, ends =
+    match event with
+    | Some { all_day = false; title; starts; ends; _ } ->
+        (title, false, starts, ends)
+    | Some { all_day = true; _ } | None ->
+        let hour = Int.min 22 (fst (Local.time (Ptime_clock.now ())) + 1) in
+        let at minute = Local.at (R.get selected) ~hour ~minute in
+        let title, all_day =
+          match event with Some e -> (e.title, true) | None -> ("", false)
+        in
+        (title, all_day, at 0, at (answer ~usual:60 settings.length))
+  in
+  let title, set_title = R.create_signal first_title in
+  let all_day, set_all_day = R.create_signal first_all_day in
+  let usual_alert ~all_day =
+    if all_day then Alert.usual ~all_day
+    else answer ~usual:(Alert.usual ~all_day) settings.alert
+  in
+  let alert, set_alert =
+    R.create_signal
+      (match event with
+      | Some e -> Alert.of_instant ~all_day:e.all_day ~starts:e.starts e.alert
+      | None -> usual_alert ~all_day:first_all_day)
+  in
+  let starts, set_starts = R.create_signal (time_of starts) in
+  let ends, set_ends = R.create_signal (time_of ends) in
+  let problem, set_problem = R.create_signal "" in
+  let timed () = not (R.get all_day) in
+  (* A start moved takes the end along, so the event is as long. *)
+  let move_start start =
+    let last = minutes (R.get ends) + minutes start - minutes (R.get starts) in
+    let last = ((last mod 1440) + 1440) mod 1440 in
+    R.set set_starts start;
+    R.set set_ends { hour = last / 60; minute = last mod 60 }
+  in
+  let bounds () =
+    let day = R.get selected in
+    let at day ({ hour; minute } : Time_field.time) =
+      Local.at day ~hour ~minute
+    in
+    let midnight : Time_field.time = { hour = 0; minute = 0 } in
+    if R.get all_day then (at day midnight, at (Local.next day) midnight)
+    else
+      let first = at day (R.get starts) and last = at day (R.get ends) in
+      (* One that ends before it starts ends the next day. *)
+      ( first,
+        if Ptime.is_later last ~than:first then last
+        else at (Local.next day) (R.get ends) )
+  in
+  let next_day () = minutes (R.get ends) <= minutes (R.get starts) in
+  let ready () = not (String.equal (String.trim (R.get title)) "") in
+  let alerts () = Alert.choices ~all_day:(R.get all_day) (R.get alert) in
+  let alert_name choice =
+    Alert.to_string ~time:(time settings) ~all_day:(R.get all_day)
+      ~starts:(fst (bounds ()))
+      choice
+  in
+  (* An alert for a time of day is none for a whole day, nor the other way. *)
+  let switch_all_day whole =
+    R.set set_all_day whole;
+    match R.get alert with
+    | Alert.Never -> ()
+    | Alert.Before _ ->
+        R.set set_alert
+          (if whole then Alert.usual ~all_day:true
+           else usual_alert ~all_day:false)
+  in
+  let finish_with = function
+    | Ok () -> finish ()
+    | Error e -> R.set set_problem (Haiku.error_to_string e)
+  in
+  let save () =
+    let starts, ends = bounds () and all_day = R.get all_day in
+    finish_with
+      (Event.save ~folder:personal ?replacing:event ~title:(R.get title)
+         ~all_day ~starts ~ends
+         ~alert:(Alert.instant ~all_day ~starts (R.get alert))
+         ())
+  in
+  let field = <Text_field text=(R.get title) on_change=(R.set set_title) /> in
+  View.focus field;
+  let buttons =
+    let cancel = <Button on_click=finish>"Cancel"</Button> in
+    let keep =
+      <Button default=true enabled=(ready ()) on_click=save>"Save"</Button>
+    in
+    match event with
+    | None -> <Row spacing=Small><Glue /> cancel keep</Row>
+    | Some e ->
+        <Row spacing=Small>
+          <Button on_click=(fun () -> finish_with (Haiku.Trash.move e.path))>
+            "Delete"
+          </Button>
+          <Glue />
+          cancel
+          keep
+        </Row>
+  in
+  <Column>
+    <Column spacing=Small>
+      <Agenda lines=[ day_line ~today:(R.get today) (R.get selected) ] />
+      <Form>
+        <Form.Field label="Title:">field</Form.Field>
+        <Form.Field label="Time:">
+          <Column spacing=Small>
+            <Row spacing=Small>
+              <Time_field
+                enabled=(timed ())
+                clock=(clock settings)
+                time=(R.get starts)
+                on_change=move_start
+              />
+              <Label fill=false>"–"</Label>
+              <Time_field
+                enabled=(timed ())
+                clock=(clock settings)
+                time=(R.get ends)
+                on_change=(R.set set_ends)
+              />
+              <Checkbox checked=(R.get all_day) on_toggle=switch_all_day>
+                "All day"
+              </Checkbox>
+              <Glue />
+            </Row>
+            <Show when_=(timed () && next_day ())>
+              (fun () -> <Label>"Ends the next day"</Label>)
+            </Show>
+          </Column>
+        </Form.Field>
+        <Form.Field label="Alert:">
+          <Choice
+            choices=(List.map (fun a -> (alert_name a, a)) (alerts ()))
+            chosen=(fun a -> Alert.equal a (R.get alert))
+            on_choose=(R.set set_alert)
+          />
+        </Form.Field>
+      </Form>
+      <Show when_=(not (String.equal (R.get problem) ""))>
+        (fun () -> <Paragraph>(R.get problem)</Paragraph>)
+      </Show>
+    </Column>
+    buttons
+  </Column>
+
+let settings_form settings ~finish =
+  let row label setting =
+    let is_chosen key =
+      Option.fold (chosen setting) ~none:false ~some:(fun (k, _, _) ->
+          String.equal k key)
+    in
+    <Form.Field label>
+      <Choice
+        choices=(List.map (fun (key, name, _) -> (name, key)) setting.answers)
+        chosen=is_chosen
+        on_choose=setting.keep
+      />
+    </Form.Field>
+  in
+  let week = row "Week starts on:" settings.week in
+  let clock = row "Times:" settings.clock in
+  let length = row "New events last:" settings.length in
+  let alert = row "Alert:" settings.alert in
+  <Column>
+    <Column spacing=Small>
+      <Agenda lines=[ Agenda.Day { name = "Settings"; date = "" } ] />
+      <Form>week clock length alert</Form>
+    </Column>
+    <Row spacing=Small>
+      <Glue /> <Button default=true on_click=finish>"Done"</Button>
+    </Row>
+  </Column>
+
+let calendar ~settings ~at ~dismiss ~today ~selected ~select ~events ~mode
+    ~set_mode ~refresh =
+  let marks_of events date =
+    if List.exists (Event.on date) events then [ blue ] else []
+  in
+  let month =
+    <Month
+      today=(R.get today)
+      selected=(R.get selected)
+      marks=(marks_of (R.get events))
+      first_weekday=(first_weekday settings)
+      on_select=select
+    />
+  in
+  (* The arrow keys are the month's as soon as it opens. *)
+  View.focus month;
+  let finish () =
+    R.set set_mode Listing;
+    refresh ();
+    View.focus month
+  in
+  let edit (e : Event.t) =
+    select (Local.date e.starts);
+    R.set set_mode (Writing (Some e))
+  in
+  let add () = R.set set_mode (Writing None) in
+  let settle () = R.set set_mode Settling in
+  let list () =
+    <Agenda
+      lines=(lines ~settings ~today:(R.get today) ~selected:(R.get selected)
+               ~events:(R.get events) ~edit ~add ~settle)
+    />
+  in
+  <Popover at=(R.get at) on_dismiss=dismiss>
+    <Column>
+      month
+      <Match value=(R.get mode)>
+        (function
+        | Listing -> list ()
+        | Writing event -> form ~settings ~event ~today ~selected ~finish
+        | Settling -> settings_form settings ~finish)
+      </Match>
+    </Column>
+  </Popover>
+
+let is_ours path = String.starts_with ~prefix:(calendars ^ "/") path
+
+(* The events of the weeks shown and the days listed, asked again when
+   [version] changes: an event moved, renamed or put in the Trash still
+   matches, so Haiku does not say. *)
+let events_around ~settings ~selected ~version =
+  let range =
+    R.create_memo
+      ~equals:(fun (a, b) (c, d) -> Ptime.equal a c && Ptime.equal b d)
+      (fun () ->
+        let ((year, month, _) as date) = R.get selected in
+        let midnight date = Local.at date ~hour:0 ~minute:0 in
+        let shown = Month.days ~first_weekday:(first_weekday settings) date in
+        let first = match shown with first :: _ -> first | [] -> date in
+        (* A week past the weeks shown holds the days listed from any of them. *)
+        (midnight first, midnight (year, month, 1 + 42 + days_listed)))
+  in
+  let paths =
+    Haiku.Query.live ~volumes:[ "/boot/home" ] ~limit:1000
+      (Derived
+         (fun () ->
+           ignore (R.get version : int);
+           let from, until = R.get range in
+           Some (Event.overlapping ~from ~until)))
+  in
+  R.create_memo (fun () ->
+      List.filter_map Event.read (List.filter is_ours (R.get paths)))
+
+let alert_text settings (e : Event.t) =
+  let day = Locale.date (noon (Local.date e.starts)) in
+  if e.all_day then day else day ^ ", " ^ times settings e
+
+(* Asks each minute which alerts are due, rather than waiting on each: so
+   the clock set, the computer waking and an event changed by anything are
+   all the same, and an index answers at once. *)
+let show_alerts ~settings ~mono_clock =
+  let now, set_now = R.create_signal (Ptime_clock.now ()) in
+  let paths =
+    Haiku.Query.live ~volumes:[ "/boot/home" ]
+      (Derived (fun () -> Some (Event.alerting ~now:(R.get now))))
+  in
+  let report = function
+    | Ok () -> ()
+    | Error e ->
+        prerr_endline
+          ("Calendar could not show an alert: " ^ Haiku.error_to_string e)
+  in
+  R.create_effect (fun () ->
+      let now = R.get now in
+      List.iter
+        (fun (e : Event.t) ->
+          if Event.due ~now e then (
+            report (Event.set_alerted e);
+            report
+              (Haiku.Notification.show ~id:e.path ~title:e.title ~opens:e.path
+                 (alert_text settings e))))
+        (List.filter_map Event.read (List.filter is_ours (R.get paths))));
+  App.fork (fun () ->
+      while true do
+        let into =
+          Float.to_int (Ptime.to_float_s (Ptime_clock.now ())) mod 60
+        in
+        Eio.Time.Mono.sleep_span mono_clock Mtime.Span.((60 - into) * s);
+        R.set set_now (Ptime_clock.now ())
+      done)
+
+let deskbar_item = "/boot/system/data/Calendar/Deskbar item"
+
+let program ~hidden ~mono_clock () =
+  let at, set_at = R.create_signal None in
+  let today_shown, set_today = R.create_signal (today ()) in
+  let selected, set_selected = R.create_signal (today ()) in
+  let version, set_version = R.create_signal 0 in
+  let refresh () = R.update set_version succ in
+  let mode, set_mode = R.create_signal Listing in
+  (* A day later than it last opened, it opens on the new one. *)
+  let show frame =
+    let now = today () in
+    if not (Month.same now (R.get today_shown)) then (
+      R.set set_today now;
+      R.set set_selected now);
+    refresh ();
+    R.set set_at (Some frame)
+  in
+  let dismiss () = R.set set_at None in
+  (* Where its tray item was last clicked; until then, by the clock, at
+     Deskbar's end. *)
+  let clicked = ref None in
+  let by_tray () =
+    match !clicked with
+    | Some frame -> frame
+    | None ->
+        let (deskbar : App.frame) = Haiku.Deskbar.frame () in
+        { deskbar with left = deskbar.right -. 1. }
+  in
+  App.on_tray (fun frame ->
+      clicked := Some frame;
+      if Option.is_some (R.get at) then dismiss () else show frame);
+  App.on_reopen (fun () -> show (by_tray ()));
+  App.on_settings (fun () ->
+      if Option.is_none (R.get at) then show (by_tray ());
+      R.set set_mode Settling);
+  App.on_open (fun paths ->
+      match List.find_map Event.read paths with
+      | Some e ->
+          show (by_tray ());
+          R.set set_selected (Local.date e.starts);
+          R.set set_mode (Writing (Some e))
+      | None -> ());
+  App.on_quit (fun () ->
+      (match Haiku.Deskbar.remove "Calendar" with
+      | Ok () -> ()
+      | Error e -> prerr_endline (Haiku.error_to_string e));
+      App.quit ());
+  (match Haiku.Deskbar.add ~name:"Calendar" deskbar_item with
+  | Ok () -> ()
+  | Error e ->
+      prerr_endline
+        ("Calendar could not show itself in Deskbar: " ^ Haiku.error_to_string e));
+  (match Event.install ~app:signature with
+  | Ok () -> ()
+  | Error e ->
+      prerr_endline
+        ("Calendar could not install its file type: " ^ Haiku.error_to_string e));
+  let settings = settings () in
+  show_alerts ~settings ~mono_clock;
+  let events = events_around ~settings ~selected ~version in
+  calendar ~settings ~at ~dismiss ~today:today_shown ~selected
+    ~select:(R.set set_selected) ~events ~mode ~set_mode ~refresh;
+  if not hidden then show (by_tray ())
+
+let () =
+  (* Started at login with --hidden, it waits for a click. *)
+  let hidden = Array.exists (String.equal "--hidden") Sys.argv in
+  Eio_main.run @@ fun env ->
+  App.main ~id:signature
+    ~about:
+      {
+        name = "Calendar";
+        version = "0.1";
+        description = "The month, from the day in Deskbar's tray.";
+        maker = "Sente";
+        since = 2026;
+      }
+    (program ~hidden ~mono_clock:(Eio.Stdenv.mono_clock env))

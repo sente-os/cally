@@ -1,0 +1,10 @@
+# Calendar from login, in the background, so the day is in Deskbar's tray.
+# Not named after its signature: a job of the program's name would hold
+# BMessenger(signature) lookups while it waits.
+target desktop {
+	job calendar-autostart {
+		launch /system/apps/Calendar --hidden
+		on initial_volumes_mounted
+		no_safemode
+	}
+}
