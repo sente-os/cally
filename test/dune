@@ -1,3 +1,11 @@
 (test
  (name test_events)
+ (modules test_events)
  (libraries events alcotest ptime))
+
+(test
+ (name test_agenda)
+ (modules test_agenda)
+ (libraries agenda guitype eio eio_main alcotest)
+ (preprocess
+  (pps ppx_guitype)))

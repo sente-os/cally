@@ -1,0 +1,65 @@
+open Guitype
+module R = Reactive
+
+let check = Alcotest.(check string)
+let headless app f () = Eio_main.run @@ fun _env -> Headless.run app f
+
+let window ?(title = "Test") children =
+  <Window title on_close=(fun () -> ())>children</Window>
+
+let shown t expected =
+  check "shown"
+    (String.concat "\n"
+       ("window \"Test\"" :: List.map (fun line -> "  " ^ line) expected))
+    (Headless.screen t)
+
+let an_agenda_acts () =
+  let app () =
+    let said, say = R.create_signal "" in
+    window
+      <Column>
+        <Agenda
+          lines=[
+                  Agenda.Day { name = "Today"; date = "9 December" };
+                  Event
+                    {
+                      color = Color.rgb ~red:0 ~green:0 ~blue:255;
+                      all_day = false;
+                      title = "Tea";
+                      detail = "16:00";
+                      on_open = (fun () -> R.set say "tea");
+                    };
+                  Action
+                    {
+                      text = "New";
+                      on_act = (fun () -> R.set say "new");
+                      aside = Some ("Settings", fun () -> R.set say "settings");
+                    };
+                ]
+        />
+        <Label>(R.get said)</Label>
+      </Column>
+  in
+  let lines said =
+    [
+      "column";
+      "  canvas \"Today 9 December Tea 16:00 New Settings\"";
+      (if String.equal said "" then "  label" else "  label \"" ^ said ^ "\"");
+    ]
+  in
+  headless app
+    (fun t ->
+      shown t (lines "");
+      Headless.press t "Tea";
+      shown t (lines "tea");
+      Headless.press t "New";
+      shown t (lines "new");
+      Headless.press t "Settings";
+      shown t (lines "settings");
+      Headless.press t "Today";
+      shown t (lines "settings"))
+    ()
+
+let () =
+  Alcotest.run "agenda"
+    [ ("views", [ Alcotest.test_case "an agenda acts" `Quick an_agenda_acts ]) ]
