@@ -1,7 +1,7 @@
-// Calendar in Deskbar's tray: today's day of the month on a small page, as
+// Cally in Deskbar's tray: today's day of the month on a small page, as
 // Itsycal shows it in a menu bar. Deskbar loads this add-on into its own
 // process and keeps the view as an archive, made again by Instantiate.
-// A click sends Calendar the item's frame on the screen, for its popover; a
+// A click sends Cally the item's frame on the screen, for its popover; a
 // secondary click opens a menu.
 
 #include <Font.h>
@@ -19,7 +19,7 @@
 
 namespace {
 
-const char* kSignature = "application/x-vnd.sente-calendar";
+const char* kSignature = "application/x-vnd.sente-cally";
 // The item's class, which build.sh names for the package's version: Deskbar
 // keeps every add-on it ever loaded, and makes an item from the first that
 // has its class, so one of the same name would be the old one until Deskbar
@@ -27,8 +27,8 @@ const char* kSignature = "application/x-vnd.sente-calendar";
 #define STRING_OF(name) #name
 #define NAME_OF(name) STRING_OF(name)
 const char* kClass = NAME_OF(ITEM_CLASS);
-// The view's name, by which Calendar finds and removes the item.
-const char* kName = "Calendar";
+// The view's name, by which Cally finds and removes the item.
+const char* kName = "Cally";
 // guitype's message of a Deskbar item clicked, with its "frame".
 const uint32 kTray = 'gtry';
 // guitype's message asking for the settings.
@@ -90,7 +90,7 @@ class _EXPORT ITEM_CLASS : public BView {
     Invalidate();
   }
 
-  // Calendar's icon, small and flat: a page with a red top, its number
+  // Cally's icon, small and flat: a page with a red top, its number
   // today's.
   void Draw(BRect) override {
     const rgb_color red = {214, 52, 36, 255}, paper = {255, 255, 255, 255},
@@ -134,27 +134,27 @@ class _EXPORT ITEM_CLASS : public BView {
     uint32 buttons = event->GetInt32("buttons", B_PRIMARY_MOUSE_BUTTON);
     int32 modifiers = event->GetInt32("modifiers", 0);
     if ((buttons & B_SECONDARY_MOUSE_BUTTON) == 0 && (modifiers & B_CONTROL_KEY) == 0) {
-      OpenCalendar();
+      OpenCally();
       return;
     }
     BPopUpMenu menu(kName, false, false);
-    menu.AddItem(new BMenuItem("Show Calendar", new BMessage(kTray)));
+    menu.AddItem(new BMenuItem("Show Cally", new BMessage(kTray)));
     menu.AddItem(new BMenuItem("Settings" B_UTF8_ELLIPSIS, new BMessage(kSettings)));
     menu.AddSeparatorItem();
-    menu.AddItem(new BMenuItem("About Calendar", new BMessage(B_ABOUT_REQUESTED)));
+    menu.AddItem(new BMenuItem("About Cally", new BMessage(B_ABOUT_REQUESTED)));
     menu.AddItem(new BMenuItem("Quit", new BMessage(B_QUIT_REQUESTED)));
     BMenuItem* chosen = menu.Go(ConvertToScreen(where), false, true);
     if (chosen == nullptr) return;
     if (chosen->Message()->what == kTray)
-      OpenCalendar();
+      OpenCally();
     else
       BMessenger(kSignature).SendMessage(chosen->Message()->what);
   }
 
  private:
-  // Calendar's popover at the item, or Calendar started when it is not
+  // Cally's popover at the item, or Cally started when it is not
   // running, which shows it itself.
-  void OpenCalendar() {
+  void OpenCally() {
     BMessage clicked(kTray);
     clicked.AddRect("frame", ConvertToScreen(Bounds()));
     if (!be_roster->IsRunning(kSignature) ||

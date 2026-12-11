@@ -1,5 +1,5 @@
 (executable
- (name calendar)
+ (name cally)
  (libraries guitype events eio eio_main mtime ptime ptime.clock.os)
  (preprocess
   (pps ppx_guitype)))

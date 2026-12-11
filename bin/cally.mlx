@@ -1,7 +1,7 @@
-(* Calendar, as Itsycal is: the day in Deskbar's tray, drawn by the add-on its
-   package installs, and a month under it when clicked. It runs from login,
-   its popover hidden between clicks, so a click only shows a window already
-   made. *)
+(* Cally, a calendar as Itsycal is: the day in Deskbar's tray, drawn by the
+   add-on its package installs, and a month under it when clicked. It runs
+   from login, its popover hidden between clicks, so a click only shows a
+   window already made. *)
 
 open Guitype
 module R = Reactive
@@ -9,7 +9,7 @@ module Alert = Events.Alert
 module Event = Events.Event
 module Local = Events.Local
 
-let signature = "application/x-vnd.sente-calendar"
+let signature = "application/x-vnd.sente-cally"
 let calendars = "/boot/home/calendar"
 
 (* The one calendar there is so far, and its colour. *)
@@ -444,7 +444,7 @@ let show_alerts ~settings ~mono_clock =
     | Ok () -> ()
     | Error e ->
         prerr_endline
-          ("Calendar could not show an alert: " ^ Haiku.error_to_string e)
+          ("Cally could not show an alert: " ^ Haiku.error_to_string e)
   in
   R.create_effect (fun () ->
       let now = R.get now in
@@ -465,7 +465,7 @@ let show_alerts ~settings ~mono_clock =
         R.set set_now (Ptime_clock.now ())
       done)
 
-let deskbar_item = "/boot/system/data/Calendar/Deskbar item"
+let deskbar_item = "/boot/system/data/Cally/Deskbar item"
 
 let program ~hidden ~mono_clock () =
   let at, set_at = R.create_signal None in
@@ -509,20 +509,20 @@ let program ~hidden ~mono_clock () =
           R.set set_mode (Writing (Some e))
       | None -> ());
   App.on_quit (fun () ->
-      (match Haiku.Deskbar.remove "Calendar" with
+      (match Haiku.Deskbar.remove "Cally" with
       | Ok () -> ()
       | Error e -> prerr_endline (Haiku.error_to_string e));
       App.quit ());
-  (match Haiku.Deskbar.add ~name:"Calendar" deskbar_item with
+  (match Haiku.Deskbar.add ~name:"Cally" deskbar_item with
   | Ok () -> ()
   | Error e ->
       prerr_endline
-        ("Calendar could not show itself in Deskbar: " ^ Haiku.error_to_string e));
+        ("Cally could not show itself in Deskbar: " ^ Haiku.error_to_string e));
   (match Event.install ~app:signature with
   | Ok () -> ()
   | Error e ->
       prerr_endline
-        ("Calendar could not install its file type: " ^ Haiku.error_to_string e));
+        ("Cally could not install its file type: " ^ Haiku.error_to_string e));
   let settings = settings () in
   show_alerts ~settings ~mono_clock;
   let events = events_around ~settings ~selected ~version in
@@ -537,7 +537,7 @@ let () =
   App.main ~id:signature
     ~about:
       {
-        name = "Calendar";
+        name = "Cally";
         version = "0.1";
         description = "The month, from the day in Deskbar's tray.";
         maker = "Sente";

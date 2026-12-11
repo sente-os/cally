@@ -35,7 +35,7 @@ let install ~app =
     { name; label; kind; shown; width; indexed }
   in
   File_type.install file_type ~description:"Event"
-    ~long_description:"An event of Calendar's" ~app
+    ~long_description:"An event of Cally's" ~app
     ~attributes:
       [
         column "Event:Start" "Starts" Time 12. ~indexed:true;

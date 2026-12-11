@@ -1,6 +1,6 @@
-# Calendar
+# Cally
 
-A calendar for [Haiku](https://www.haiku-os.org) and
+A small calendar for [Haiku](https://www.haiku-os.org) and
 [air/OS](https://airos.works).
 
 Today's day is in Deskbar's tray. A click shows the month and the events that
@@ -13,12 +13,12 @@ On Haiku, 64-bit Intel or AMD:
 
 ```sh
 pkgman add-repo https://pkg.getsente.io/haiku/x86_64
-pkgman install sente_calendar
+pkgman install cally
 ```
 
 On air/OS, 64-bit ARM:
 
 ```sh
 pkgman add-repo https://pkg.getsente.io/airos/arm64
-pkgman install sente_calendar
+pkgman install cally
 ```

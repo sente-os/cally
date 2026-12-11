@@ -1,5 +1,5 @@
 (lang dune 3.19)
-(name calendar)
+(name cally)
 
 (implicit_transitive_deps false)
 
@@ -12,7 +12,7 @@
 (license MIT)
 
 (source
- (github sente-os/calendar))
+ (github sente-os/cally))
 
 ; A view is written in mlx, OCaml with tags (opam's mlx), which ppx_guitype
 ; turns into calls on guitype's components.
@@ -28,7 +28,7 @@
    (run mlx-pp %{input-file}))))
 
 (package
- (name calendar)
+ (name cally)
  (allow_empty)
  (synopsis "A calendar in Deskbar's tray, for Haiku and air/OS")
  (depends

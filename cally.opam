@@ -4,8 +4,8 @@ synopsis: "A calendar in Deskbar's tray, for Haiku and air/OS"
 maintainer: ["Sente"]
 authors: ["Sente"]
 license: "MIT"
-homepage: "https://github.com/sente-os/calendar"
-bug-reports: "https://github.com/sente-os/calendar/issues"
+homepage: "https://github.com/sente-os/cally"
+bug-reports: "https://github.com/sente-os/cally/issues"
 depends: [
   "dune" {>= "3.19"}
   "ocaml" {>= "5.5"}
@@ -38,5 +38,5 @@ build: [
     "@doc" {with-doc}
   ]
 ]
-dev-repo: "git+https://github.com/sente-os/calendar.git"
+dev-repo: "git+https://github.com/sente-os/cally.git"
 x-maintenance-intent: ["(latest)"]

@@ -1,8 +1,8 @@
-// What Haiku reads of Calendar: its signature, the one
-// bin/calendar.mlx starts with and its Deskbar item sends clicks
+// What Haiku reads of Cally: its signature, the one
+// bin/cally.mlx starts with and its Deskbar item sends clicks
 // to; one copy at a time; and no Deskbar entry, as it is in the tray.
 
-resource app_signature "application/x-vnd.sente-calendar";
+resource app_signature "application/x-vnd.sente-cally";
 
 resource app_flags B_SINGLE_LAUNCH | B_BACKGROUND_APP;
 
@@ -12,6 +12,6 @@ resource app_version {
 	minor  = 0,
 	variety = B_APPV_DEVELOPMENT,
 	internal = 0,
-	short_info = "Calendar",
+	short_info = "Cally",
 	long_info = "The month, from the day in Deskbar's tray."
 };
