@@ -11,3 +11,4 @@ jobs:
     uses: sente-os/packages/.github/workflows/release.yml@main
     with:
       app: cally
+    secrets: inherit
