@@ -1,4 +1,5 @@
-name: release
+name: Release Cally
+run-name: Release Cally
 
 on:
   workflow_dispatch:

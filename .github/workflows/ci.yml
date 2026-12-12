@@ -1,4 +1,4 @@
-name: ci
+name: Check a change
 
 on:
   push:
