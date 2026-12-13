@@ -1,5 +1,14 @@
 (executable
  (name cally)
- (libraries guitype agenda events eio eio_main mtime ptime ptime.clock.os)
+ (libraries
+  guitype
+  agenda
+  month
+  events
+  eio
+  eio_main
+  mtime
+  ptime
+  ptime.clock.os)
  (preprocess
   (pps ppx_guitype)))
