@@ -96,27 +96,31 @@ let cell plan i : Drawing.rect =
 let middle ({ left; top; right; bottom } : Drawing.rect) : Drawing.point =
   { x = (left +. right) /. 2.; y = (top +. bottom) /. 2. }
 
-let outline plan ~first ~last =
+(* The month's days, as one shape; [inset] draws it so far within them, as
+   a line of twice that width is drawn on whole pixels on every side. *)
+let outline ?(inset = 0.) plan ~first ~last =
   let top = plan.row (first / 7) and bottom = plan.row ((last / 7) + 1) in
   let start = plan.column (first mod 7)
   and stop = plan.column ((last mod 7) + 1) in
   let left = plan.column 0 and right = plan.column 7 in
-  let corner x y : Drawing.point = { x; y } in
+  let corner x y (across, down) : Drawing.point =
+    { x = x +. (across *. inset); y = y +. (down *. inset) }
+  in
   let last_step =
     if stop < right then
       let y = plan.row (last / 7) in
-      [ corner right y; corner stop y ]
+      [ corner right y (-1., -1.); corner stop y (-1., -1.) ]
     else []
   and first_step =
     if start > left then
       let y = plan.row ((first / 7) + 1) in
-      [ corner left y; corner start y ]
+      [ corner left y (1., 1.); corner start y (1., 1.) ]
     else []
   in
   Drawing.polygon ~radius:(plan.em *. 0.55)
-    ([ corner start top; corner right top ]
+    ([ corner start top (1., 1.); corner right top (-1., 1.) ]
     @ last_step
-    @ [ corner stop bottom; corner left bottom ]
+    @ [ corner stop bottom (-1., -1.); corner left bottom (1., -1.) ]
     @ first_step)
 
 let draw_turner plan ~hovered turn =
@@ -206,12 +210,13 @@ let draw ~title ~weekdays ~days ~today ~selected ~marks ~hovered size =
     | None -> []
     | Some first ->
         let last = first + List.length (List.filter in_month days) - 1 in
-        let outline = outline plan ~first ~last in
+        let line = Float.max 1. (Float.round (em /. 12.)) in
         [
-          Drawing.fill Document outline;
+          Drawing.fill Document (outline plan ~first ~last);
           Drawing.stroke
             (muted Panel (Rgb Color.black) 0.4)
-            ~width:(em /. 12.) outline;
+            ~width:line
+            (outline ~inset:(line /. 2.) plan ~first ~last);
         ]
   in
   let weekday i name =
