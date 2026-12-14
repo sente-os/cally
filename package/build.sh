@@ -4,6 +4,7 @@ SUMMARY="Cally, a small calendar in Deskbar's tray"
 DESCRIPTION="Today's day of the month in Deskbar's tray; a click shows the \
 month and the events that come. Events are files in ~/calendar, and alert \
 with the system's notifications."
+CATEGORIES="productivity"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
