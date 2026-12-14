@@ -7,6 +7,7 @@
   events
   eio
   eio_main
+  logs
   mtime
   ptime
   ptime.clock.os)
