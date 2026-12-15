@@ -22,7 +22,7 @@ val v :
   t option
 (** None unless it ends after it starts. *)
 
-val install : app:string -> (unit, [> Guitype.Haiku.error ]) result
+val install : app:string -> (unit, [> Guitype_haiku.error ]) result
 (** Puts events' file type in the system, opened by [app], with its columns and
     indexes, so [overlapping] finds them. *)
 
@@ -38,7 +38,7 @@ val save :
   ends:Ptime.t ->
   alert:Ptime.t option ->
   unit ->
-  (unit, [> Guitype.Haiku.error ]) result
+  (unit, [> Guitype_haiku.error ]) result
 (** Makes an event's file in [folder], made when missing, or changes the one of
     [replacing], renamed when its title changed. A title [folder] has already
     gets a number after it. *)
@@ -56,7 +56,7 @@ val due : now:Ptime.t -> t -> bool
 (** Whether its alert is to be shown: it passed, no longer ago than {!lateness},
     and was not shown yet. *)
 
-val set_alerted : t -> (unit, [> Guitype.Haiku.error ]) result
+val set_alerted : t -> (unit, [> Guitype_haiku.error ]) result
 (** Keeps on the event's file that its alert was shown. *)
 
 val on : Ptime.date -> t -> bool

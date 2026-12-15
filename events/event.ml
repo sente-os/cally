@@ -1,5 +1,5 @@
-module Attribute = Guitype.Haiku.Attribute
-module File_type = Guitype.Haiku.File_type
+module Attribute = Guitype_haiku.Attribute
+module File_type = Guitype_haiku.File_type
 
 type t = {
   path : string;

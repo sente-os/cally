@@ -2,6 +2,7 @@
  (name cally)
  (libraries
   guitype
+  guitype.haiku
   agenda
   month
   events
