@@ -21,7 +21,7 @@ month/    the month, to pick a day from
 bin/      the program
 test/     tests
 package/  its package's build, icons, file types and Deskbar item, in C++;
-          sente-os/packages builds it on Haiku
+          sente-os/packages builds it, on Linux
 ```
 
 ## Rules
