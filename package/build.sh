@@ -33,4 +33,4 @@ cp "$REPO/packages/$NAME/cally.launch" "$STAGE$PREFIX/data/user_launch/cally"
 MENU=$STAGE$PREFIX/data/deskbar/menu/Applications
 mkdir -p "$MENU"
 ln -s ../../../../apps/Cally "$MENU/Cally"
-create_package lib:libcurl
+create_package
