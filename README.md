@@ -3,6 +3,8 @@
 A small calendar for [Haiku](https://www.haiku-os.org) and
 [air/OS](https://airos.works).
 
+![Cally on the desktop](https://raw.githubusercontent.com/sente-os/packages/main/registry/cally/screenshot-1.png)
+
 Today's day is in Deskbar's tray. A click shows the month and the events that
 come, and an event alerts with the system's notifications. Each event is a file
 in `~/calendar`, which Tracker lists and finds.
