@@ -9,3 +9,10 @@
  (libraries agenda guitype eio eio_main alcotest)
  (preprocess
   (pps ppx_guitype)))
+
+(test
+ (name test_month)
+ (modules test_month)
+ (libraries month guitype eio eio_main ptime alcotest)
+ (preprocess
+  (pps ppx_guitype)))

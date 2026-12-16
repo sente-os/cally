@@ -4,13 +4,19 @@
    window already made. *)
 
 open Guitype
+module Haiku = Guitype_haiku
 module R = Reactive
 module Alert = Events.Alert
 module Event = Events.Event
 module Local = Events.Local
 
 let signature = "application/x-vnd.sente-cally"
-let calendars = "/boot/home/calendar"
+let src = Logs.Src.create "cally" ~doc:"Cally, the program"
+
+module L = (val Logs.src_log src : Logs.LOG)
+
+let home = Files.folder Home
+let calendars = Filename.concat home "calendar"
 
 (* The one calendar there is so far, and its colour. *)
 let personal = Filename.concat calendars "Personal"
@@ -88,11 +94,7 @@ let settings () =
     let keep key =
       match keep key with
       | Ok () -> ()
-      | Error e ->
-          Dialog.alert ~kind:Stop
-            ~text:(Setting.error_to_string e)
-            ~buttons:[ ("OK", ()) ]
-            ()
+      | Error e -> Dialog.tell ~kind:Stop (Setting.error_to_string e)
     in
     { answers; kept; keep }
   in
@@ -272,7 +274,7 @@ let form ~settings ~(event : Event.t option) ~today ~selected ~finish =
     | None -> <Row spacing=Small><Glue /> cancel keep</Row>
     | Some e ->
         <Row spacing=Small>
-          <Button on_click=(fun () -> finish_with (Haiku.Trash.move e.path))>
+          <Button on_click=(fun () -> finish_with (Files.trash e.path))>
             "Delete"
           </Button>
           <Glue />
@@ -417,7 +419,7 @@ let events_around ~settings ~selected ~version =
         (midnight first, midnight (year, month, 1 + 42 + days_listed)))
   in
   let paths =
-    Haiku.Query.live ~volumes:[ "/boot/home" ] ~limit:1000
+    Haiku.Query.live ~volumes:[ home ] ~limit:1000
       (Derived
          (fun () ->
            ignore (R.get version : int);
@@ -437,23 +439,27 @@ let alert_text settings (e : Event.t) =
 let show_alerts ~settings ~mono_clock =
   let now, set_now = R.create_signal (Ptime_clock.now ()) in
   let paths =
-    Haiku.Query.live ~volumes:[ "/boot/home" ]
+    Haiku.Query.live ~volumes:[ home ]
       (Derived (fun () -> Some (Event.alerting ~now:(R.get now))))
   in
-  let report = function
+  let report (e : Event.t) = function
     | Ok () -> ()
-    | Error e ->
-        prerr_endline
-          ("Cally could not show an alert: " ^ Haiku.error_to_string e)
+    | Error error ->
+        L.warn (fun m ->
+            m "Cally could not show the alert of %s: %s" e.path
+              (match error with
+              | #Haiku.error as error -> Haiku.error_to_string error
+              | #Notification.error as error ->
+                  Notification.error_to_string error))
   in
   R.create_effect (fun () ->
       let now = R.get now in
       List.iter
         (fun (e : Event.t) ->
           if Event.due ~now e then (
-            report (Event.set_alerted e);
-            report
-              (Haiku.Notification.show ~id:e.path ~title:e.title ~opens:e.path
+            report e (Event.set_alerted e);
+            report e
+              (Notification.show ~id:e.path ~title:e.title ~opens:e.path
                  (alert_text settings e))))
         (List.filter_map Event.read (List.filter is_ours (R.get paths))));
   App.fork (fun () ->
@@ -491,7 +497,7 @@ let program ~hidden ~mono_clock () =
     match !clicked with
     | Some frame -> frame
     | None ->
-        let (deskbar : App.frame) = Haiku.Deskbar.frame () in
+        let (deskbar : Drawing.rect) = Haiku.Deskbar.frame () in
         { deskbar with left = deskbar.right -. 1. }
   in
   App.on_tray (fun frame ->
@@ -511,18 +517,22 @@ let program ~hidden ~mono_clock () =
   App.on_quit (fun () ->
       (match Haiku.Deskbar.remove "Cally" with
       | Ok () -> ()
-      | Error e -> prerr_endline (Haiku.error_to_string e));
+      | Error e ->
+          L.warn (fun m ->
+              m "Cally could not leave Deskbar: %s" (Haiku.error_to_string e)));
       App.quit ());
   (match Haiku.Deskbar.add ~name:"Cally" deskbar_item with
   | Ok () -> ()
   | Error e ->
-      prerr_endline
-        ("Cally could not show itself in Deskbar: " ^ Haiku.error_to_string e));
+      L.warn (fun m ->
+          m "Cally could not show itself in Deskbar: %s"
+            (Haiku.error_to_string e)));
   (match Event.install ~app:signature with
   | Ok () -> ()
   | Error e ->
-      prerr_endline
-        ("Cally could not install its file type: " ^ Haiku.error_to_string e));
+      L.warn (fun m ->
+          m "Cally could not install the event file type: %s"
+            (Haiku.error_to_string e)));
   let settings = settings () in
   show_alerts ~settings ~mono_clock;
   let events = events_around ~settings ~selected ~version in
@@ -531,6 +541,7 @@ let program ~hidden ~mono_clock () =
   if not hidden then show (by_tray ())
 
 let () =
+  Log.setup ();
   (* Started at login with --hidden, it waits for a click. *)
   let hidden = Array.exists (String.equal "--hidden") Sys.argv in
   Eio_main.run @@ fun env ->
@@ -538,7 +549,7 @@ let () =
     ~about:
       {
         name = "Cally";
-        version = "0.1";
+        version = "0.2.0";
         description = "The month, from the day in Deskbar's tray.";
         maker = "Sente";
         since = 2026;
