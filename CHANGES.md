@@ -1,10 +1,14 @@
 # Changes
 
-## Unreleased
+## 0.2.0 (2026-12-16)
+
+A new icon, and one library fewer to install.
+
+### New
 
 - A new icon, drawn to Haiku's guidelines: it stands on the same floor as the
   system's own.
-- Built on guitype 0.6.
+- Cally needs no libcurl.
 
 ## 0.1-26 (2026-12-13)
 

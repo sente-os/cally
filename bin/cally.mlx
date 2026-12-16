@@ -549,7 +549,7 @@ let () =
     ~about:
       {
         name = "Cally";
-        version = "0.1";
+        version = "0.2.0";
         description = "The month, from the day in Deskbar's tray.";
         maker = "Sente";
         since = 2026;
