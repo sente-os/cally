@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A new icon, drawn to Haiku's guidelines: it stands on the same floor as the
+  system's own.
 - Built on guitype 0.6.
 
 ## 0.1-26 (2026-12-13)
