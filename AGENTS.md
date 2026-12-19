@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Cally is in OCaml: a program for Haiku and air/OS on guitype.
+Cally is in OCaml: a program for Haiku on guitype.
 
 ## Commands
 
@@ -18,7 +18,10 @@ They run on any system.
 events/   what an event is, when it alerts
 agenda/   days and their events, drawn
 month/    the month, to pick a day from
-bin/      the program
+screens/  the popover: calendar.mlx the month, its events, the form of one and
+          the settings; computer.ml all it reads of the computer and does to it;
+          test/test_screens.mlx uses it with no display
+bin/      the program: the calendar, on this computer
 test/     tests
 package/  its package's build, icons, file types and Deskbar item, in C++;
           sente-os/packages builds it, on Linux

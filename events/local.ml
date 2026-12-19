@@ -27,3 +27,11 @@ let at ((year, month, day) : Ptime.date) ~hour ~minute =
 (* By noon, which no change of the clock moves into another day. *)
 let next (year, month, day) =
   date (at (year, month, day + 1) ~hour:12 ~minute:0)
+
+let rec after days date =
+  if days <= 0 then date else after (days - 1) (next date)
+
+let days_between a b =
+  match (Ptime.of_date a, Ptime.of_date b) with
+  | Some a, Some b -> fst (Ptime.Span.to_d_ps (Ptime.diff b a))
+  | None, _ | _, None -> 0

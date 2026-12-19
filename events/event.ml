@@ -142,40 +142,68 @@ let rec make_folder folder =
     make_folder (Filename.dirname folder);
     Sys.mkdir folder 0o755)
 
-let place ~folder ~replacing name =
-  match replacing with
-  | Some old when String.equal old.title name -> old.path
-  | Some old ->
-      let path = free ~folder:(Filename.dirname old.path) name in
-      Sys.rename old.path path;
-      path
-  | None ->
-      make_folder folder;
-      let path = free ~folder name in
-      Out_channel.with_open_gen
-        [ Open_wronly; Open_creat; Open_excl ]
-        0o644 path ignore;
-      path
+let write path ~all_day ~starts ~ends ~alert =
+  let ( let* ) = Result.bind in
+  let* () = File_type.set ~type_:file_type path in
+  let* () =
+    Attribute.write ~name:"Event:Calendar" path
+      (String (Filename.basename (Filename.dirname path)))
+  in
+  let* () =
+    Attribute.write ~name:"Event:AllDay" path
+      (Int32 (if all_day then 1l else 0l))
+  in
+  let* () =
+    match alert with
+    | Some alert -> Attribute.write ~name:"Event:Alert" path (Time alert)
+    | None -> Attribute.remove ~name:"Event:Alert" path
+  in
+  (* Last, as with both the query finds it, whole. *)
+  let* () = Attribute.write ~name:"Event:Start" path (Time starts) in
+  Attribute.write ~name:"Event:End" path (Time ends)
+
+let storage f =
+  match f () with
+  | value -> Ok value
+  | exception Sys_error message -> Error (`Storage message)
+
+(* What could not be kept leaves no file that is no event. *)
+let make ~folder name write =
+  let ( let* ) = Result.bind in
+  let* path =
+    storage (fun () ->
+        make_folder folder;
+        let path = free ~folder name in
+        Out_channel.with_open_gen
+          [ Open_wronly; Open_creat; Open_excl ]
+          0o644 path ignore;
+        path)
+  in
+  match write path with
+  | Ok () -> Ok ()
+  | Error _ as e ->
+      (match storage (fun () -> Sys.remove path) with Ok () | Error _ -> ());
+      e
+
+(* Renamed last, so that one that could not be kept is where it was, to be
+   tried again; and as it was, as far as it lets itself be put back. *)
+let change (old : t) name write_new =
+  match write_new old.path with
+  | Ok () when String.equal old.title name -> Ok ()
+  | Ok () ->
+      storage (fun () ->
+          Sys.rename old.path (free ~folder:(Filename.dirname old.path) name))
+  | Error _ as e ->
+      (match
+         write old.path ~all_day:old.all_day ~starts:old.starts ~ends:old.ends
+           ~alert:old.alert
+       with
+      | Ok () | Error _ -> ());
+      e
 
 let save ~folder ?replacing ~title ~all_day ~starts ~ends ~alert () =
-  match place ~folder ~replacing (name_of title) with
-  | exception Sys_error message -> Error (`Storage message)
-  | path ->
-      let ( let* ) = Result.bind in
-      let* () = File_type.set ~type_:file_type path in
-      let* () =
-        Attribute.write ~name:"Event:Calendar" path
-          (String (Filename.basename (Filename.dirname path)))
-      in
-      let* () =
-        Attribute.write ~name:"Event:AllDay" path
-          (Int32 (if all_day then 1l else 0l))
-      in
-      let* () =
-        match alert with
-        | Some alert -> Attribute.write ~name:"Event:Alert" path (Time alert)
-        | None -> Attribute.remove ~name:"Event:Alert" path
-      in
-      (* Last, as with both the query finds it, whole. *)
-      let* () = Attribute.write ~name:"Event:Start" path (Time starts) in
-      Attribute.write ~name:"Event:End" path (Time ends)
+  let name = name_of title in
+  let write = write ~all_day ~starts ~ends ~alert in
+  match replacing with
+  | Some old -> change old name write
+  | None -> make ~folder name write

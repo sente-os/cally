@@ -1,7 +1,7 @@
 (test
  (name test_events)
  (modules test_events)
- (libraries events alcotest ptime))
+ (libraries events guitype.haiku alcotest ptime unix))
 
 (test
  (name test_agenda)
@@ -14,5 +14,24 @@
  (name test_month)
  (modules test_month)
  (libraries month guitype eio eio_main ptime alcotest)
+ (preprocess
+  (pps ppx_guitype)))
+
+; The popover, on a screen that is text.
+
+(test
+ (name test_screens)
+ (modules test_screens)
+ (libraries
+  cally_screens
+  events
+  month
+  guitype
+  eio
+  eio_main
+  eio.mock
+  ptime
+  ptime.clock.os
+  alcotest)
  (preprocess
   (pps ppx_guitype)))
