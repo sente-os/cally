@@ -13,3 +13,9 @@ val at : Ptime.date -> hour:int -> minute:int -> Ptime.t
 
 val next : Ptime.date -> Ptime.date
 (** The day after. *)
+
+val after : int -> Ptime.date -> Ptime.date
+(** [after days date] is the day [days] after, or [date] for none or fewer. *)
+
+val days_between : Ptime.date -> Ptime.date -> int
+(** How many days the second is after the first. *)

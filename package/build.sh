@@ -1,9 +1,8 @@
 #!/bin/bash
-NAME=cally VERSION=0.2.0 REVISION=1
-SUMMARY="Cally, a small calendar in Deskbar's tray"
-DESCRIPTION="Today's day of the month in Deskbar's tray; a click shows the \
-month and the events that come. Events are files in ~/calendar, and alert \
-with the system's notifications."
+NAME=cally VERSION=0.2.1 REVISION=1
+SUMMARY="A Deskbar calendar"
+DESCRIPTION="See today's date in Deskbar, and click it for the month and the \
+events to come. Reminders arrive as system notifications."
 CATEGORIES="productivity"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://getsente.io"

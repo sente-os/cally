@@ -1,0 +1,5 @@
+(library
+ (name cally_screens)
+ (libraries guitype guitype.haiku agenda month events eio logs mtime ptime)
+ (preprocess
+  (pps ppx_guitype)))

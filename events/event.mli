@@ -41,7 +41,8 @@ val save :
   (unit, [> Guitype_haiku.error ]) result
 (** Makes an event's file in [folder], made when missing, or changes the one of
     [replacing], renamed when its title changed. A title [folder] has already
-    gets a number after it. *)
+    gets a number after it. One that could not be kept is as it was: not there,
+    or under its own title. *)
 
 val overlapping : from:Ptime.t -> until:Ptime.t -> string
 (** The query of the events any of which is between two instants. *)

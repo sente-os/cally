@@ -1,0 +1,843 @@
+(* Cally on a computer that is not there, used as a person would. What the
+   system writes its own way, as dates, is asked of it here too. *)
+
+open Guitype
+module R = Reactive
+module Event = Events.Event
+module Local = Events.Local
+module Computer = Cally_screens.Computer
+module Calendar = Cally_screens.Calendar
+
+let eve = (2026, 12, 31)
+let new_year = (2027, 1, 1)
+let january day = (2027, 1, day)
+let at date hour minute = Local.at date ~hour ~minute
+
+let later t seconds =
+  match Ptime.add_span t (Ptime.Span.of_int_s seconds) with
+  | Some t -> t
+  | None -> Alcotest.fail "no such time"
+
+type asked = {
+  mutable click : Drawing.rect -> unit;
+  mutable reopen : unit -> unit;
+  mutable settings : unit -> unit;
+  mutable open_ : string list -> unit;
+  mutable quit : unit -> unit;
+}
+
+type world = {
+  mutable now : Ptime.t;
+  mono_clock : Eio_mock.Clock.Mono.t;
+  mutable files : Event.t list;
+  appeared : int R.accessor;
+      (** Counts the files that came to match a query, or no longer do. *)
+  appear : unit -> unit;
+  mutable disk_full : bool;
+  mutable unmarked : bool;  (** An alert shown cannot be kept as shown. *)
+  mutable has_deskbar : bool;
+  mutable notifies : bool;
+  kept : (string, string) Hashtbl.t;  (** The settings. *)
+  mutable done_ : string list;  (** What was done, newest first. *)
+  asked : asked;
+}
+
+let folder = "/home/calendar"
+let personal name = folder ^ "/Personal/" ^ name
+let trash = "/home/Desktop/Trash/"
+
+let file ?(all_day = false) ?alert ?alerted path ~starts ~ends =
+  match Event.v ~path ~all_day ~starts ~ends ~alert ~alerted with
+  | Some event -> event
+  | None -> Alcotest.failf "%s is no event" path
+
+let event ?alert name ~starts ~ends = file ?alert (personal name) ~starts ~ends
+
+let whole_day name date =
+  file ~all_day:true (personal name) ~starts:(at date 0 0)
+    ~ends:(at (Local.next date) 0 0)
+
+let note world what = world.done_ <- what :: world.done_
+
+(* What was done since this was last asked, in its order. *)
+let done_ world =
+  let done_ = List.rev world.done_ in
+  world.done_ <- [];
+  done_
+
+let is path (e : Event.t) = String.equal e.path path
+let find world path = List.find_opt (is path) world.files
+
+let put world ?was (e : Event.t) =
+  let was = Option.value was ~default:e.path in
+  world.files <- e :: List.filter (Fun.negate (is was)) world.files
+
+(* The two queries there are, as the volume's indexes answer them. *)
+let matches predicate (e : Event.t) =
+  let seconds t = Float.to_int (Ptime.to_float_s t) in
+  let overlaps until from = seconds e.starts < until && seconds e.ends > from
+  and alerts since now =
+    Option.fold e.alert ~none:false ~some:(fun alert ->
+        seconds alert >= since && seconds alert <= now)
+  in
+  match
+    Scanf.sscanf_opt predicate "(Event:Start<%d)&&(Event:End>%d)%!" overlaps
+  with
+  | Some is -> is
+  | None -> (
+      match
+        Scanf.sscanf_opt predicate "(Event:Alert>=%d)&&(Event:Alert<=%d)%!"
+          alerts
+      with
+      | Some is -> is
+      | None -> Alcotest.failf "no index answers %s" predicate)
+
+let full = Error (`Storage "No space left on device")
+
+(* A file made comes to match, which a query says; one renamed or put in the
+   Trash matches as before, which it does not. *)
+let events world : Computer.events =
+  {
+    folder;
+    matching =
+      (fun ?limit:_ predicate ->
+        R.create_memo (fun () ->
+            ignore (R.get world.appeared : int);
+            match R.get predicate with
+            | None -> []
+            | Some predicate ->
+                List.filter (matches predicate) world.files
+                |> List.map (fun (e : Event.t) -> e.path)));
+    read = find world;
+    save =
+      (fun ~folder ?replacing ~title ~all_day ~starts ~ends ~alert () ->
+        if world.disk_full then full
+        else
+          let path = folder ^ "/" ^ title in
+          let alerted = Option.bind replacing (fun (e : Event.t) -> e.alerted)
+          and was = Option.map (fun (e : Event.t) -> e.path) replacing in
+          note world ("save " ^ path);
+          put world ?was (file ~all_day ?alert ?alerted path ~starts ~ends);
+          if Option.is_none replacing then world.appear ();
+          Ok ());
+    set_alerted =
+      (fun { path; all_day; starts; ends; alert; _ } ->
+        if world.unmarked then full
+        else (
+          put world (file ~all_day ?alert ?alerted:alert path ~starts ~ends);
+          Ok ()));
+    trash =
+      (fun path ->
+        if world.disk_full then full
+        else (
+          note world ("trash " ^ path);
+          Option.iter
+            (fun ({ title; all_day; starts; ends; alert; _ } : Event.t) ->
+              put world ~was:path
+                (file ~all_day ?alert (trash ^ title) ~starts ~ends))
+            (find world path);
+          Ok ()));
+    install =
+      (fun () ->
+        note world "install";
+        Ok ());
+  }
+
+let deskbar world : Computer.deskbar =
+  let does what () =
+    note world what;
+    if world.has_deskbar then Ok () else Error (`Storage "no Deskbar")
+  in
+  {
+    add = does "join Deskbar";
+    remove = does "leave Deskbar";
+    frame = (fun () -> { left = 0.; top = 0.; right = 80.; bottom = 20. });
+  }
+
+let computer world : Computer.t =
+  {
+    clock =
+      { now = (fun () -> world.now); zone = Ptime_clock.current_tz_offset_s };
+    events = events world;
+    deskbar = deskbar world;
+    asked =
+      {
+        on_tray = (fun f -> world.asked.click <- f);
+        on_reopen = (fun f -> world.asked.reopen <- f);
+        on_settings = (fun f -> world.asked.settings <- f);
+        on_open = (fun f -> world.asked.open_ <- f);
+        on_quit = (fun f -> world.asked.quit <- f);
+        quit = (fun () -> note world "quit");
+      };
+    notify =
+      (fun ~id:_ ~title ~opens text ->
+        note world (Printf.sprintf "notify %s: %s, opens %s" title text opens);
+        if world.notifies then Ok () else Error (`Notification "no server"));
+    setting =
+      (fun name ~default ->
+        let value, set =
+          R.create_signal
+            (Option.value (Hashtbl.find_opt world.kept name) ~default)
+        in
+        ( value,
+          fun answer ->
+            R.set set answer;
+            if world.disk_full then Error (`Setting "No space left on device")
+            else (
+              Hashtbl.replace world.kept name answer;
+              Ok ()) ));
+  }
+
+let world ?(files = []) ?(kept = []) now =
+  let appeared, count = R.create_signal 0 in
+  {
+    now;
+    mono_clock = Eio_mock.Clock.Mono.make ();
+    files;
+    appeared;
+    appear = (fun () -> R.update count succ);
+    disk_full = false;
+    unmarked = false;
+    has_deskbar = true;
+    notifies = true;
+    kept = Hashtbl.of_seq (List.to_seq kept);
+    done_ = [];
+    asked =
+      {
+        click = ignore;
+        reopen = ignore;
+        settings = ignore;
+        open_ = ignore;
+        quit = ignore;
+      };
+  }
+
+type cally = { screen : Headless.t; world : world }
+
+let start ?(hidden = true) world f =
+  Headless.run
+    (Calendar.make ~hidden ~mono_clock:world.mono_clock (computer world))
+    (fun screen -> f { screen; world })
+
+(* The system asks something of the program, as it runs. *)
+let ask t f =
+  R.batch (fun () -> f t.world.asked);
+  Headless.settle t.screen
+
+let click t =
+  ask t (fun asked ->
+      asked.click { left = 10.; top = 0.; right = 30.; bottom = 20. })
+
+let case name f =
+  Alcotest.test_case name `Quick (fun () -> Eio_main.run @@ fun _env -> f ())
+
+(* Opened by a click, at half past ten on the year's last morning. *)
+let test ?(now = at eve 10 30) ?files ?kept name f =
+  case name (fun () ->
+      start (world ?files ?kept now) @@ fun t ->
+      click t;
+      ignore (done_ t.world : string list);
+      f t)
+
+let contains text part =
+  let long = String.length part in
+  let rec from i =
+    i + long <= String.length text
+    && (String.equal (String.sub text i long) part || from (i + 1))
+  in
+  from 0
+
+let shows t text =
+  let all = Headless.screen t.screen in
+  if not (contains all text) then Alcotest.failf "%S is not in:\n%s" text all
+
+let hides t text =
+  let all = Headless.screen t.screen in
+  if contains all text then Alcotest.failf "%S is in:\n%s" text all
+
+let texts = Alcotest.(check (list string))
+let does t expected = texts "done" expected (done_ t.world)
+let said date = Locale.date (at date 12 0)
+
+let weekday date =
+  match Ptime.of_date date with
+  | Some t -> Locale.weekday (Ptime.weekday t)
+  | None -> Alcotest.fail "no such day"
+
+let time t = Locale.time t
+let times starts ends = time starts ^ " – " ^ time ends
+
+(* What is under the month, from its first word to its last. *)
+let lists t lines =
+  shows t
+    ("canvas \""
+    ^ String.concat " " (lines @ [ "New event"; "Settings…" ])
+    ^ "\"")
+
+let today = [ "Today"; said eve ]
+let tomorrow = [ "Tomorrow"; said new_year ]
+let heads t lines = shows t ("canvas \"" ^ String.concat " " lines ^ "\"")
+let no_events = "No events in these 7 days"
+let shows_month t date = shows t ("canvas \"" ^ Locale.month date)
+
+(* The event of that name in the person's calendar. *)
+let kept t name =
+  match find t.world (personal name) with
+  | Some event -> event
+  | None -> Alcotest.failf "%s is not in the calendar" name
+
+let instant =
+  Alcotest.testable
+    (fun f t ->
+      let year, month, day = Local.date t and hour, minute = Local.time t in
+      Format.fprintf f "%d-%d-%d %d:%02d" year month day hour minute)
+    Ptime.equal
+
+let lasts (e : Event.t) starts ends =
+  Alcotest.(check (pair instant instant))
+    e.title (starts, ends) (e.starts, e.ends)
+
+let alerts (e : Event.t) expected =
+  Alcotest.(check (option instant)) (e.title ^ "'s alert") expected e.alert
+
+let write t ?(title = "Dentist") () =
+  Headless.press t.screen "New event";
+  Headless.edit t.screen ~label:"Title:" title
+
+let lunch = event "Lunch" ~starts:(at eve 13 0) ~ends:(at eve 14 0)
+let party = event "Party" ~starts:(at eve 22 0) ~ends:(at new_year 2 0)
+let holiday = whole_day "Holiday" new_year
+
+(* Opening and closing. *)
+
+let waits =
+  case "it is in Deskbar, and waits there for a click" (fun () ->
+      start (world (at eve 10 30)) @@ fun t ->
+      does t [ "join Deskbar"; "install" ];
+      Alcotest.(check string) "nothing shown" "" (Headless.screen t.screen);
+      click t;
+      shows_month t eve;
+      lists t [ no_events ];
+      click t;
+      Alcotest.(check string) "closed" "" (Headless.screen t.screen);
+      ask t (fun asked -> asked.reopen ());
+      shows_month t eve;
+      Headless.close t.screen "";
+      Alcotest.(check string) "dismissed" "" (Headless.screen t.screen))
+
+let opens_at_once =
+  case "started by a person it opens, though Deskbar will not have it"
+    (fun () ->
+      let world = world (at eve 10 30) in
+      world.has_deskbar <- false;
+      start ~hidden:false world @@ fun t -> shows_month t eve)
+
+let quits =
+  test "it leaves Deskbar as it quits" (fun t ->
+      ask t (fun asked -> asked.quit ());
+      does t [ "leave Deskbar"; "quit" ])
+
+let new_day =
+  test "clicked on another day, it opens on that one" ~files:[ holiday ]
+    (fun t ->
+      lists t (tomorrow @ [ "Holiday" ]);
+      Headless.press t.screen "15";
+      click t;
+      click t;
+      hides t "Today";
+      click t;
+      t.world.now <- at eve 23 59;
+      click t;
+      hides t "Today";
+      click t;
+      t.world.now <- at new_year 0 0;
+      click t;
+      shows_month t new_year;
+      lists t [ "Today"; said new_year; "Holiday" ])
+
+(* The days listed. *)
+
+let lists_days =
+  let trip =
+    event "Trip" ~starts:(at (january 6) 9 0) ~ends:(at (january 6) 10 0)
+  and late =
+    event "Late" ~starts:(at (january 7) 0 0) ~ends:(at (january 7) 1 0)
+  in
+  test "the week from the day chosen is listed, over midnight and New Year"
+    ~files:
+      [
+        late;
+        party;
+        trip;
+        holiday;
+        lunch;
+        file "/home/mail/Elsewhere" ~starts:(at eve 9 0) ~ends:(at eve 10 0);
+      ]
+    (fun t ->
+      let night = [ "Party"; times party.starts party.ends ] in
+      let trip = [ "Trip"; times trip.starts trip.ends ] in
+      lists t
+        (today
+        @ [ "Lunch"; times lunch.starts lunch.ends ]
+        @ night @ tomorrow @ [ "Holiday" ] @ night
+        @ [ weekday (january 6); said (january 6) ]
+        @ trip);
+      Headless.key t.screen Right;
+      shows_month t new_year;
+      lists t
+        (tomorrow @ [ "Holiday" ] @ night
+        @ [ weekday (january 6); said (january 6) ]
+        @ trip
+        @ [ weekday (january 7); said (january 7) ]
+        @ [ "Late"; times late.starts late.ends ]);
+      (* One that ends at midnight is not on the next day. *)
+      Headless.key t.screen Right;
+      hides t "Holiday";
+      Headless.key t.screen Home;
+      shows_month t eve;
+      shows t "Lunch")
+
+let many =
+  let hourly date first count =
+    List.init count (fun i ->
+        event
+          (Printf.sprintf "%d-%d" first i)
+          ~starts:(at date (first + i) 0)
+          ~ends:(at date (first + i) 30))
+  in
+  let names first count =
+    List.init count (fun i -> Printf.sprintf "%d-%d" first i)
+  in
+  let all t shown = List.iter (fun name -> shows t (name ^ " ")) shown in
+  [
+    test "a day of many shows eight, and how many more there are"
+      ~files:(hourly eve 11 10) (fun t ->
+        all t (names 11 8);
+        hides t "11-8";
+        shows t "2 more New event");
+    test "eight on one day leave the next ones' for later"
+      ~files:(holiday :: hourly eve 11 8) (fun t ->
+        all t (names 11 8);
+        hides t "Holiday";
+        shows t "More on later days New event");
+  ]
+
+let follows =
+  test "an event another program makes is listed" (fun t ->
+      lists t [ no_events ];
+      put t.world lunch;
+      t.world.appear ();
+      Headless.settle t.screen;
+      lists t (today @ [ "Lunch"; times lunch.starts lunch.ends ]))
+
+(* Writing an event. *)
+
+let writes =
+  test "an event is made from the next hour on" (fun t ->
+      Headless.press t.screen "New event";
+      shows t {|button "Save" disabled|};
+      Headless.edit t.screen ~label:"Title:" "  ";
+      shows t {|button "Save" disabled|};
+      Headless.edit t.screen ~label:"Title:" "Dentist";
+      hides t "Delete";
+      Headless.press t.screen "Save";
+      does t [ "save " ^ personal "Dentist" ];
+      let starts = at eve 11 0 and ends = at eve 12 0 in
+      let made = kept t "Dentist" in
+      lasts made starts ends;
+      alerts made (Some (at eve 10 45));
+      Alcotest.(check bool) "all day" false made.all_day;
+      lists t (today @ [ "Dentist"; times starts ends ]))
+
+let on_another_day =
+  test "it is on the day chosen in the month, before or after" (fun t ->
+      Headless.key t.screen Right;
+      write t ();
+      heads t tomorrow;
+      Headless.key t.screen Right;
+      heads t [ weekday (january 2); said (january 2) ];
+      Headless.press t.screen "Save";
+      lasts (kept t "Dentist") (at (january 2) 11 0) (at (january 2) 12 0))
+
+let late =
+  test "one written late at night ends the next day, and next year"
+    ~now:(at eve 23 30)
+    ~kept:[ ("event length", "120") ]
+    (fun t ->
+      write t ();
+      shows t "Ends the next day";
+      Headless.press t.screen "Save";
+      lasts (kept t "Dentist") (at eve 22 0) (at new_year 0 0);
+      lists t (today @ [ "Dentist"; times (at eve 22 0) (at new_year 0 0) ]))
+
+let all_day =
+  test "one of the whole day is from midnight to midnight" (fun t ->
+      write t ();
+      Headless.press t.screen "All day";
+      Headless.press t.screen "Save";
+      let made = kept t "Dentist" in
+      lasts made (at eve 0 0) (at new_year 0 0);
+      alerts made (Some (at eve 9 0));
+      Alcotest.(check bool) "all day" true made.all_day;
+      lists t (today @ [ "Dentist" ]);
+      (* And back: with times, and an alert before them. *)
+      Headless.press t.screen "Dentist";
+      shows t {|checkbox "All day" on|};
+      Headless.press t.screen "All day";
+      Headless.press t.screen "Save";
+      let made = kept t "Dentist" in
+      lasts made (at eve 11 0) (at eve 12 0);
+      alerts made (Some (at eve 10 45)))
+
+let cancels =
+  test "one cancelled is not made" (fun t ->
+      write t ();
+      Headless.press t.screen "Cancel";
+      does t [];
+      lists t [ no_events ])
+
+let changes =
+  test "one opened is changed where it is, and listed so"
+    ~files:
+      [
+        event "Party" ~starts:party.starts ~ends:party.ends
+          ~alert:(at eve 21 53);
+      ]
+    (fun t ->
+      Headless.key t.screen Right;
+      Headless.press t.screen "Party";
+      (* It is the day's it starts on. *)
+      heads t today;
+      shows t {|field "Party"|};
+      shows t "Ends the next day";
+      shows t "> 7 minutes before";
+      Headless.edit t.screen ~label:"Title:" "Feast";
+      Headless.select t.screen "1 hour before";
+      Headless.press t.screen "Save";
+      does t [ "save " ^ personal "Feast" ];
+      let made = kept t "Feast" in
+      lasts made party.starts party.ends;
+      alerts made (Some (at eve 21 0));
+      hides t "Party";
+      shows t "Feast")
+
+let deletes =
+  test "one deleted is in the Trash, and listed no more" ~files:[ lunch ]
+    (fun t ->
+      Headless.press t.screen "Lunch";
+      Headless.press t.screen "Delete";
+      does t [ "trash " ^ personal "Lunch" ];
+      lists t [ no_events ])
+
+let fails =
+  test "what could not be kept is said, and is still there to keep"
+    ~files:[ lunch ] (fun t ->
+      let why = {|paragraph "the file system: No space left on device"|} in
+      t.world.disk_full <- true;
+      write t ();
+      hides t "No space";
+      Headless.press t.screen "Save";
+      shows t why;
+      shows t {|field "Dentist"|};
+      t.world.disk_full <- false;
+      Headless.press t.screen "Save";
+      shows t "Dentist";
+      hides t "No space";
+      t.world.disk_full <- true;
+      Headless.press t.screen "Lunch";
+      Headless.press t.screen "Delete";
+      shows t why;
+      Headless.press t.screen "Cancel";
+      shows t "Lunch")
+
+(* A form alone: in the popover the month hears the keys first. *)
+let moves_start =
+  case "a start moved takes the end along, over midnight" (fun () ->
+      let world = world (at eve 10 30) in
+      let computer = computer world in
+      let length = event "Party" ~starts:(at eve 21 15) ~ends:(at eve 23 0) in
+      let app () =
+        let view =
+          Calendar.form computer ~settings:(Calendar.settings computer)
+            ~event:(Some length) ~today:(Const eve) ~selected:(Const eve)
+            ~on_change:ignore ~finish:(fun () -> note world "finish")
+        in
+        <Window title="Test" on_close=ignore>view</Window>
+      in
+      Headless.run app @@ fun screen ->
+      let t = { screen; world } in
+      let moved key starts ends =
+        Headless.key screen key;
+        Headless.press screen "Save";
+        does t [ "save " ^ personal "Party"; "finish" ];
+        lasts (kept t "Party") starts ends
+      in
+      hides t "Ends the next day";
+      moved Up (at eve 22 15) (at new_year 0 0);
+      shows t "Ends the next day";
+      moved Up (at eve 23 15) (at new_year 1 0);
+      (* Past midnight it is early on the day itself. *)
+      moved Up (at eve 0 15) (at eve 2 0);
+      hides t "Ends the next day";
+      moved Down (at eve 23 15) (at new_year 1 0))
+
+(* Files opened. *)
+
+let opened =
+  test "an event's file opened is shown on its day" ~files:[ holiday; lunch ]
+    (fun t ->
+      click t;
+      ask t (fun asked -> asked.open_ [ "/home/letter" ]);
+      Alcotest.(check string) "no event" "" (Headless.screen t.screen);
+      ask t (fun asked -> asked.open_ [ "/home/letter"; holiday.path ]);
+      shows_month t new_year;
+      heads t tomorrow;
+      shows t {|field "Holiday"|})
+
+(* Settings. *)
+
+let week : Ptime.weekday list = [ `Sun; `Mon; `Tue; `Wed; `Thu; `Fri; `Sat ]
+
+let initials first =
+  String.concat " "
+    (List.init 7 (fun i ->
+         Option.fold
+           (List.nth_opt week ((first + i) mod 7))
+           ~none:"" ~some:Locale.weekday_initial))
+
+let weeks =
+  test "the week starts as the system's, or on the day chosen" (fun t ->
+      let usual = Locale.weekday (Locale.first_weekday ()) in
+      let is_usual day = String.equal (Locale.weekday day) usual in
+      let first = Option.value (List.find_index is_usual week) ~default:0 in
+      shows t (Locale.month eve ^ " " ^ initials first);
+      Headless.press t.screen "Settings…";
+      let starts name first day =
+        Headless.select t.screen name;
+        shows t
+          (Printf.sprintf "%s %s %d " (Locale.month eve) (initials first) day)
+      in
+      (* December's first is a Tuesday. *)
+      starts "Sunday" 0 29;
+      starts "Saturday" 6 28;
+      starts "Monday" 1 30;
+      Headless.press t.screen "Done";
+      lists t [ no_events ];
+      Alcotest.(check (option string))
+        "kept" (Some "monday")
+        (Hashtbl.find_opt t.world.kept "week starts on"))
+
+let choices =
+  test "times, lengths and alerts are as chosen" ~files:[ lunch ] (fun t ->
+      ask t (fun asked -> asked.settings ());
+      List.iter (Headless.select t.screen)
+        [ "12 hours, AM and PM"; "45 minutes"; "1 hour before" ];
+      Headless.press t.screen "Done";
+      let time = Locale.time ~clock:Twelve_hours in
+      lists t (today @ [ "Lunch"; time lunch.starts ^ " – " ^ time lunch.ends ]);
+      write t ();
+      Headless.press t.screen "Save";
+      let made = kept t "Dentist" in
+      lasts made (at eve 11 0) (at eve 11 45);
+      alerts made (Some (at eve 10 0)))
+
+let unknown =
+  test "a setting the file has wrong is the usual one"
+    ~kept:[ ("event length", "1 fortnight"); ("alert", "") ]
+    (fun t ->
+      write t ();
+      Headless.press t.screen "Save";
+      let made = kept t "Dentist" in
+      lasts made (at eve 11 0) (at eve 12 0);
+      alerts made (Some (at eve 10 45));
+      Headless.press t.screen "Settings…";
+      shows t "> 1 hour\n";
+      shows t "> 15 minutes before")
+
+let not_kept =
+  test "a setting that could not be kept says so" (fun t ->
+      t.world.disk_full <- true;
+      Headless.press t.screen "Settings…";
+      Headless.select t.screen "Sunday";
+      shows t "No space left on device")
+
+(* Alerts. *)
+
+let minute t =
+  t.world.now <- later t.world.now 60;
+  Eio_mock.Clock.Mono.advance t.world.mono_clock;
+  Headless.settle t.screen
+
+let notified ?said:(text = "") (e : Event.t) =
+  Printf.sprintf "notify %s: %s, opens %s" e.title text e.path
+
+let when_ (e : Event.t) =
+  said (Local.date e.starts) ^ ", " ^ times e.starts e.ends
+
+let with_alert ?all_day ?alerted (e : Event.t) alert =
+  file ?all_day ?alerted ~alert e.path ~starts:e.starts ~ends:e.ends
+
+(* Started hidden, its first words past. *)
+let alert_test ?(now = at eve 23 58) name files f =
+  case name (fun () ->
+      start (world ~files now) @@ fun t ->
+      f (t, List.filter (String.starts_with ~prefix:"notify") (done_ t.world)))
+
+let alert_comes =
+  let early =
+    event "Early" ~starts:(at new_year 0 15) ~ends:(at new_year 1 0)
+      ~alert:(at new_year 0 0)
+  in
+  alert_test "an alert comes at its minute, once, though the year turns"
+    [ early; with_alert ~all_day:true holiday (at new_year 0 1) ]
+    (fun (t, first) ->
+      texts "too soon" [] first;
+      minute t;
+      does t [];
+      minute t;
+      does t [ notified early ~said:(when_ early) ];
+      minute t;
+      does t [ notified holiday ~said:(said new_year) ];
+      minute t;
+      does t [])
+
+let alert_late =
+  alert_test "at login the alerts of the last 15 minutes are shown"
+    ~now:(at eve 12 50)
+    [
+      with_alert party (at eve 12 35);
+      with_alert lunch (at eve 12 34);
+      with_alert holiday (at eve 12 45) ~alerted:(at eve 12 45);
+      file "/home/mail/Elsewhere" ~starts:(at eve 13 0) ~ends:(at eve 14 0)
+        ~alert:(at eve 12 45);
+    ]
+    (fun (_t, first) ->
+      texts "shown" [ notified party ~said:(when_ party) ] first)
+
+let alert_fails =
+  alert_test "an alert the system will not show stops none after it"
+    [ with_alert lunch (at eve 23 59); with_alert party (at new_year 0 0) ]
+    (fun (t, _) ->
+      t.world.notifies <- false;
+      minute t;
+      does t [ notified lunch ~said:(when_ lunch) ];
+      t.world.notifies <- true;
+      minute t;
+      does t [ notified party ~said:(when_ party) ])
+
+(* {1 What a person could lose} *)
+
+let trip = event "Trip" ~starts:(at eve 9 0) ~ends:(at (january 3) 18 0)
+
+let overnight =
+  test "one left open overnight stays on its day" ~files:[ lunch ] (fun t ->
+      Headless.press t.screen "Lunch";
+      click t;
+      t.world.now <- at (january 2) 9 0;
+      click t;
+      Headless.press t.screen "Save";
+      lasts (kept t "Lunch") lunch.starts lunch.ends)
+
+let several_days =
+  let renamed name (e : Event.t) ends =
+    test name ~files:[ e ] (fun t ->
+        Headless.press t.screen e.title;
+        shows t ("Ends on " ^ said ends);
+        Headless.edit t.screen ~label:"Title:" "Journey";
+        Headless.press t.screen "Save";
+        lasts (kept t "Journey") e.starts e.ends)
+  in
+  [
+    renamed "one of several days keeps them" trip (january 3);
+    renamed "one of several whole days keeps them"
+      (file ~all_day:true (personal "Trip") ~starts:(at eve 0 0)
+         ~ends:(at (january 3) 0 0))
+      (january 2);
+    test "one of several days is made of whole ones" ~files:[ trip ] (fun t ->
+        Headless.press t.screen "Trip";
+        Headless.press t.screen "All day";
+        Headless.press t.screen "Save";
+        lasts (kept t "Trip") (at eve 0 0) (at (january 4) 0 0));
+  ]
+
+let minute_passes t =
+  t.world.now <- later t.world.now 60;
+  Eio_mock.Clock.Mono.advance t.world.mono_clock;
+  Headless.settle t.screen
+
+let day_turns =
+  test "open over midnight, today is the new day" ~now:(at eve 23 59) (fun t ->
+      minute_passes t;
+      Headless.press t.screen "New event";
+      heads t [ "Today"; said new_year ])
+
+let day_turns_writing =
+  test "what is written over midnight stays on its day" ~now:(at eve 23 59)
+    (fun t ->
+      write t ();
+      minute_passes t;
+      heads t [ weekday eve; said eve ];
+      shows t "Dentist")
+
+let written_kept =
+  test "what is being written outlives what is opened" ~files:[ lunch ]
+    (fun t ->
+      let open_lunch () = ask t (fun asked -> asked.open_ [ lunch.path ]) in
+      write t ();
+      open_lunch ();
+      shows t "Dentist";
+      Headless.press t.screen "Cancel";
+      shows t {|field "Lunch"|};
+      Headless.press t.screen "Cancel";
+      (* One with nothing written in it makes way. *)
+      Headless.press t.screen "New event";
+      open_lunch ();
+      shows t {|field "Lunch"|};
+      Headless.edit t.screen ~label:"Title:" "Dinner";
+      ask t (fun asked -> asked.settings ());
+      shows t "Dinner";
+      Headless.press t.screen "Save";
+      shows t "Week starts on:")
+
+let unmarked =
+  case "an alert that cannot be marked is shown once" (fun () ->
+      let due = event "Lunch" ~alert:(at eve 12 45) in
+      let world =
+        world
+          ~files:[ due ~starts:lunch.starts ~ends:lunch.ends ]
+          (at eve 12 44)
+      in
+      world.unmarked <- true;
+      start world @@ fun t ->
+      for _ = 1 to 20 do
+        minute_passes t
+      done;
+      Alcotest.(check int)
+        "times" 1
+        (List.length
+           (List.filter (String.starts_with ~prefix:"notify") (done_ t.world))))
+
+let () =
+  Alcotest.run "screens"
+    [
+      ("popover", [ waits; opens_at_once; quits; new_day; opened; day_turns ]);
+      ("days", lists_days :: follows :: many);
+      ( "event",
+        [
+          writes;
+          on_another_day;
+          late;
+          all_day;
+          cancels;
+          changes;
+          deletes;
+          fails;
+          moves_start;
+          overnight;
+          day_turns_writing;
+          written_kept;
+        ]
+        @ several_days );
+      ("settings", [ weeks; choices; unknown; not_kept ]);
+      ("alerts", [ alert_comes; alert_late; alert_fails; unmarked ]);
+    ]

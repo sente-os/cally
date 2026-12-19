@@ -1,5 +1,5 @@
 // What Haiku reads of Cally: its signature, the one
-// bin/cally.mlx starts with and its Deskbar item sends clicks
+// bin/cally.ml starts with and its Deskbar item sends clicks
 // to; one copy at a time; and no Deskbar entry, as it is in the tray.
 
 resource app_signature "application/x-vnd.sente-cally";
