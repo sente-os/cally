@@ -1,5 +1,18 @@
 # Changes
 
+## 0.2.2 (2026-12-21)
+
+The day in Deskbar changes with Deskbar's clock.
+
+### Fixed
+
+- The day in Deskbar changes together with Deskbar's clock, at midnight and when
+  the clock is set: it could be 20 seconds behind.
+- Cally's item stays in Deskbar when an update replaces it.
+- Text stands in the middle of its buttons and fields, whatever its font.
+- Cally says so and stops when the system names no folder for its settings, and
+  no longer goes on without one.
+
 ## 0.2.1 (2026-12-19)
 
 Events keep their days and their length, and what is being written is kept.
