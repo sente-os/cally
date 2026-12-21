@@ -7,7 +7,15 @@ module Event = Events.Event
 module Computer = Cally_screens.Computer
 
 let signature = "application/x-vnd.sente-cally"
-let home = Files.folder Home
+
+let system_folder which =
+  match Files.folder which with
+  | Ok path -> path
+  | Error e ->
+      prerr_endline (Files.error_to_string e);
+      exit 1
+
+let home = system_folder Home
 
 let events : Computer.events =
   {

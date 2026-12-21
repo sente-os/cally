@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=cally VERSION=0.2.1 REVISION=1
+NAME=cally VERSION=0.2.2 REVISION=1
 SUMMARY="A Deskbar calendar"
 DESCRIPTION="See today's date in Deskbar, and click it for the month and the \
 events to come. Reminders arrive as system notifications."

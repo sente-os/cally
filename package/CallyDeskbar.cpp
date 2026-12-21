@@ -6,7 +6,6 @@
 
 #include <Font.h>
 #include <MenuItem.h>
-#include <MessageRunner.h>
 #include <Messenger.h>
 #include <PopUpMenu.h>
 #include <Roster.h>
@@ -33,10 +32,6 @@ const char* kName = "Cally";
 const uint32 kTray = 'gtry';
 // guitype's message asking for the settings.
 const uint32 kSettings = 'gset';
-const uint32 kCheckDay = 'cday';
-// How often the day is read, so it is right soon after midnight and after
-// the clock is set.
-const bigtime_t kCheckEvery = 20 * 1000000LL;
 
 int32 today() {
   time_t now = time(nullptr);
@@ -50,7 +45,7 @@ int32 today() {
 class _EXPORT ITEM_CLASS : public BView {
  public:
   explicit ITEM_CLASS(BRect frame)
-      : BView(frame, kName, B_FOLLOW_NONE, B_WILL_DRAW), day_(today()) {}
+      : BView(frame, kName, B_FOLLOW_NONE, B_WILL_DRAW | B_PULSE_NEEDED), day_(today()) {}
 
   explicit ITEM_CLASS(BMessage* archive) : BView(archive), day_(today()) {}
 
@@ -63,27 +58,14 @@ class _EXPORT ITEM_CLASS : public BView {
     return status;
   }
 
-  ~ITEM_CLASS() override { delete runner_; }
-
   void AttachedToWindow() override {
     BView::AttachedToWindow();
     AdoptParentColors();
-    delete runner_;
-    BMessage check(kCheckDay);
-    runner_ = new BMessageRunner(BMessenger(this), &check, kCheckEvery);
   }
 
-  void DetachedFromWindow() override {
-    delete runner_;
-    runner_ = nullptr;
-    BView::DetachedFromWindow();
-  }
-
-  void MessageReceived(BMessage* message) override {
-    if (message->what != kCheckDay) {
-      BView::MessageReceived(message);
-      return;
-    }
+  // Deskbar's own clock is read at the same pulse, so the two change together
+  // at midnight and when the clock is set.
+  void Pulse() override {
     int32 day = today();
     if (day == day_) return;
     day_ = day;
@@ -162,7 +144,6 @@ class _EXPORT ITEM_CLASS : public BView {
       be_roster->Launch(kSignature);
   }
 
-  BMessageRunner* runner_ = nullptr;
   int32 day_;
 };
 
