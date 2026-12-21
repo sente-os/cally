@@ -69,7 +69,7 @@ let () =
     ~about:
       {
         name = "Cally";
-        version = "0.2.1";
+        version = Version.number;
         description = "The month, from the day in Deskbar's tray.";
         maker = "Sente";
         since = 2026;
