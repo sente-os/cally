@@ -3,9 +3,8 @@ NAME=cally VERSION=0.2.3 REVISION=1
 SUMMARY="A Deskbar calendar"
 DESCRIPTION="See today's date in Deskbar, and click it for the month and the \
 events to come. Reminders arrive as system notifications."
-CATEGORIES="productivity"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
-HOMEPAGE="https://getsente.io"
+HOMEPAGE="https://github.com/sente-os/cally https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
 
 # Run from sente-os/packages, which has lib.sh: this folder is its
