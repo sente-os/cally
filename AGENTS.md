@@ -38,14 +38,6 @@ package/  its package's build, icons, file types and Deskbar item, in C++;
 - Deskbar never unloads an add-on, and makes a tray item from the first it
   loaded that has the item's class: the class is named for the package's
   version and revision (`package/build.sh`).
-- The program follows Haiku's Human Interface Guidelines, through guitype's
-  components.
-- A release is made by hand, *Release Cally* in its Actions, at the version
-  `package/build.sh` names: semantic, `0.2.0`, and new. `CHANGES.md` has an
-  entry for it, which is its notes: a sentence saying what the release is,
-  then `### New`, `### Fixed` or `### Upgrading`. A change a user meets adds
-  its line there in the same commit, under `## Unreleased` until the version
-  is set.
 
 ## Trying it
 
