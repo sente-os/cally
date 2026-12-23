@@ -1,17 +1,25 @@
 # Changes
 
+## 0.2.5 (2026-12-23)
+
+Cally no longer freezes when a form closes just after a choice in it.
+
+### Fixed
+
+- An event, or the settings, closes safely just after something is chosen from
+  a menu there, as an alert. Cally could freeze.
+
 ## 0.2.4 (2026-12-22)
 
-Its package links to its source.
+Its link in HaikuDepot opens its source on GitHub.
 
 ### Changed
 
-- The package names its repository on GitHub as its homepage first, which
-  HaikuDepot links to, and getsente.io second.
+- Cally's link in HaikuDepot opens its page on GitHub, where its source is.
 
 ## 0.2.3 (2026-12-21)
 
-About names the version that is installed.
+About shows the version you have installed.
 
 ### Fixed
 
@@ -48,7 +56,7 @@ Events keep their days and their length, and what is being written is kept.
 
 ## 0.2.0 (2026-12-16)
 
-A new icon, and one library fewer to install.
+A new icon.
 
 ### New
 
