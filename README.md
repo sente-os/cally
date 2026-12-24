@@ -2,9 +2,8 @@
 
 **A Deskbar calendar for [Haiku](https://www.haiku-os.org).**
 
-Cally keeps today's date in sight, in Deskbar. Click it to see the month and
-what is coming up. Add an event right there, choose when to be reminded, and a
-notification tells you in time.
+Cally keeps your calendar in Deskbar, always one click away. See the month and
+what's coming up, add an event on the spot, and get a reminder in time.
 
 [![ci](https://img.shields.io/github/actions/workflow/status/sente-os/cally/ci.yml?branch=main&label=ci)](https://github.com/sente-os/cally/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/sente-os/cally?label=release)](https://github.com/sente-os/cally/releases)

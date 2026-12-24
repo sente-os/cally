@@ -1,8 +1,13 @@
 # Changes
 
-## 0.2.5 (2026-12-23)
+## 0.2.5 (2026-12-24)
 
 Cally no longer freezes when a form closes just after a choice in it.
+
+### Changed
+
+- Its description in Bento and HaikuDepot is the one on its page at
+  getsente.io.
 
 ### Fixed
 

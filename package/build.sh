@@ -1,8 +1,9 @@
 #!/bin/bash
 NAME=cally VERSION=0.2.5 REVISION=1
 SUMMARY="A Deskbar calendar"
-DESCRIPTION="See today's date in Deskbar, and click it for the month and the \
-events to come. Reminders arrive as system notifications."
+DESCRIPTION="Cally keeps your calendar in Deskbar, always one click away. See \
+the month and what's coming up, add an event on the spot, and get a reminder \
+in time."
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://github.com/sente-os/cally https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
