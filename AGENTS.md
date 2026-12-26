@@ -22,7 +22,9 @@ screens/  the popover: calendar.mlx the month, its events, the form of one and
           the settings; computer.ml all it reads of the computer and does to it;
           test/test_screens.mlx uses it with no display
 bin/      the program: the calendar, on this computer
-test/     tests
+test/     tests; installed/ is Cally's as its package installs it, driven by
+          `hey`: sente-os/packages runs it in a new Haiku and air/OS before a
+          release, `make test` only builds it
 package/  its package's build, icons, file types and Deskbar item, in C++;
           sente-os/packages builds it, on Linux
 ```
